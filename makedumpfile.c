@@ -3995,6 +3995,7 @@ initialize_bitmap_memory(void)
 	if (bmp->buf == NULL) {
 		ERRMSG("Can't allocate memory for the bitmap buffer. %s\n",
 		    strerror(errno));
+		free(bmp);
 		return FALSE;
 	}
 	bmp->fd        = info->fd_memory;
@@ -4002,7 +4003,6 @@ initialize_bitmap_memory(void)
 	bmp->no_block  = -1;
 	memset(bmp->buf, 0, BUFSIZE_BITMAP);
 	bmp->offset = bitmap_offset + bitmap_len / 2;
-	info->bitmap_memory = bmp;
 
 	if (dh->header_version >= 6)
 		max_sect_len = divideup(kh->max_mapnr_64, BITMAP_SECT_LEN);
@@ -4017,6 +4017,7 @@ initialize_bitmap_memory(void)
 		return FALSE;
 	}
 	info->valid_pages_num = max_sect_len;
+	info->bitmap_memory = bmp;
 	for (i = 1, pfn = 0; i < max_sect_len; i++) {
 		info->valid_pages[i] = info->valid_pages[i - 1];
 		for (j = 0; j < BITMAP_SECT_LEN; j++, pfn++)
@@ -9291,7 +9292,7 @@ write_eraseinfo(struct cache_data *cd_page, unsigned long *size_out)
 	int i, j, obuf_size = 0, ei_size = 0;
 	int ret = FALSE;
 	unsigned long size_eraseinfo = 0;
-	char *obuf = NULL;
+	char *obuf = NULL, *obuf_temp;
 	char size_str[MAX_SIZE_STR_LEN];
 
 	for (i = 1; i < num_erase_info; i++) {
@@ -9316,12 +9317,14 @@ write_eraseinfo(struct cache_data *cd_page, unsigned long *size_out)
 			 */
 			if (ei_size > obuf_size) {
 				obuf_size = ei_size;
-				obuf = realloc(obuf, obuf_size);
-				if (!obuf) {
+				obuf_temp = realloc(obuf, obuf_size);
+				if (!obuf_temp) {
 					ERRMSG("Can't allocate memory for"
 						" output buffer\n");
+					free(obuf);
 					return FALSE;
 				}
+				obuf = obuf_temp;
 			}
 			sprintf(obuf, "erase %s %s", erase_info[i].symbol_expr,
 							size_str);
@@ -11386,7 +11389,7 @@ reassemble_kdump_pages(void)
 	struct page_desc pd, pd_zero;
 	struct cache_data cd_pd, cd_data;
 	struct timespec ts_start;
-	char *data = NULL;
+	char *data = NULL, *realloc_data;
 	unsigned long data_buf_size = info->page_size;
 
 	if (!prepare_bitmap2_buffer())
@@ -11516,11 +11519,12 @@ reassemble_kdump_pages(void)
 
 		if (SPLITTING_SIZE_EI(i) > data_buf_size) {
 			data_buf_size = SPLITTING_SIZE_EI(i);
-			if ((data = realloc(data, data_buf_size)) == NULL) {
+			if ((realloc_data = realloc(data, data_buf_size)) == NULL) {
 				ERRMSG("Can't allocate memory for eraseinfo"
 					" data.\n");
 				goto out;
 			}
+			data = realloc_data;
 		}
 		if ((fd = open(SPLITTING_DUMPFILE(i), O_RDONLY)) < 0) {
 			ERRMSG("Can't open a file(%s). %s\n",
@@ -12044,12 +12048,14 @@ static int get_sys_kernel_vmcoreinfo(uint64_t *addr, uint64_t *len)
 	if (!fgets(line, sizeof(line), fp)) {
 		ERRMSG("Cannot parse %s: %s, fgets failed.\n",
 		       "/sys/kernel/vmcoreinfo", strerror(errno));
+		fclose(fp);
 		return FALSE;
 	}
 	count = sscanf(line, "%Lx %Lx", &temp, &temp2);
 	if (count != 2) {
 		ERRMSG("Cannot parse %s: %s, sscanf failed.\n",
 		       "/sys/kernel/vmcoreinfo", strerror(errno));
+		fclose(fp);
 		return FALSE;
 	}
 

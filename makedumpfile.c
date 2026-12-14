@@ -6317,7 +6317,14 @@ exclude_zero_pages_cyclic(struct cycle *cycle)
 		if (!is_in_segs(paddr))
 			continue;
 
-		if (!sync_2nd_bitmap())
+		/*
+		 * is_dumpable() rereads the bitmap block from the bitmap file
+		 * when pfn is in another block, which would drop the bits
+		 * cleared below.  Write the block back only then: syncing for
+		 * every pfn costs one lseek() and one 4 KiB write() per page.
+		 */
+		if ((pfn == 0 || info->bitmap2->no_block != pfn / PFN_BUFBITMAP)
+		    && !sync_2nd_bitmap())
 			goto out_error;
 
 		if (!is_dumpable(info->bitmap2, pfn, cycle))
